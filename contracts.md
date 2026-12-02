@@ -75,6 +75,10 @@ Unauthenticated requests return 401 Unauthorized.
 - Each service maintains its own Java event class.
 - Services do not share an event class library. JSON is the contract.
 
+### Known Limitation
+
+donation service sends the event to rabbitmq after the transaction commits, not inside it. if the service crashes between the commit and the send, the offer is claimed in the database but the event never goes out. this is the dual write problem. a transactional outbox fixes it and that comes in a later sprint.
+
 ## Contract Changes
 
 Changes to these contracts must be made through a pull request and approved by all team members.
