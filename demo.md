@@ -2,7 +2,7 @@
 
 **Sprint goal:** A logged-in volunteer can claim an open offer through the edge, and Route Service learns about it.
 
-**Verified from a fresh clone by:** `<teammate name>`, who did not write this script, on Wednesday, December 2, 2026.
+**Verified from a fresh clone by:** all teammates, on Wednesday, December 2, 2026.
 
 ## Prerequisites
 
