@@ -35,7 +35,8 @@ to make sure our services could communicate with each other.
 
 ### Sprint Review Video
 
-Recording link will be added once available.
+[Watch the Sprint 1 Review Video](./Sprint1Review.mp4)
+
 
 ## Sprint Retrospective
 
@@ -156,5 +157,4 @@ For Sprint 2, our main focus will be improving team
 coordination, managing our time more effectively, and
 starting integration testing earlier.
 
-Any unfinished stories will be returned to the product
-backlog for future development.
+
