@@ -93,7 +93,7 @@ The following contracts are proposed for Sprint 2 and are subject to team review
 | Donation Service | Create, manage, and claim food donation offers |
 | Matching Service | Match food offers with eligible food banks |
 | Delivery Service | Manage pickup, transportation, and delivery confirmation |
-| Notification Service | Process notifications and delayed events |
+| Notification Service | Consume notification requests from Matching Service and Delivery Service |
 | Receiver Service | Store food bank information and restrictions |
 | Donor Service | Store donor and restaurant information |
 | Driver Service | Store volunteer driver information |
@@ -193,6 +193,71 @@ The new event names, producers, consumers, and consumer groups are proposed for 
 - Duplicate events must not cause duplicate actions.
 - Each service maintains its own Java event classes.
 - JSON is the contract between services.
+
+### NotificationRequested Event
+
+Matching Service and Delivery Service publish notification requests to the same RabbitMQ exchange.
+
+- **Event:** `NotificationRequested`
+- **Destination:** `notification-requested`
+- **Destination type:** RabbitMQ exchange
+- **Producers:** Matching Service and Delivery Service
+- **Consumer:** Notification Service
+- **Consumer group:** `notification-service`
+- **Consumer queue:** `notification-requested.notification-service`
+- **Content type:** `application/json`
+
+#### Event JSON
+
+```json
+{
+  "eventId": "a1f8c8a2-452d-4d2a-9b12-9e2b3c6d4180",
+  "recipient": "keycloak-user-id",
+  "type": "DONATION_RECEIVED",
+  "message": "Your shelter has received a donation.",
+  "createdAt": "2026-12-08T20:00:00Z"
+}
+```
+
+#### Field Definitions
+
+| Field | Type | Description |
+|---|---|---|
+| eventId | UUID | Unique identifier for duplicate detection |
+| recipient | String | Keycloak user ID (`sub`) identifying the recipient |
+| type | String | Notification category |
+| message | String | Human-readable notification content |
+| createdAt | ISO-8601 timestamp | Time the notification was requested |
+
+All five fields are required.
+
+#### Notification Types
+
+| Type | Producer | Recipient | Trigger |
+|---|---|---|---|
+| `DONATION_RECEIVED` | Matching Service | Shelter account | Donation is received |
+| `DRIVER_ASSIGNED` | Delivery Service | Restaurant and shelter accounts | A driver is assigned |
+
+For `DRIVER_ASSIGNED`, Delivery Service publishes one notification per recipient, with a distinct `eventId` for each.
+
+#### Processing Rules
+
+- Producers publish to the `notification-requested` exchange, not directly to the consumer queue.
+- Each notification has a unique UUID. Retries of the same notification retain the original `eventId`.
+- Recipients are identified by their Keycloak user ID (`sub`), not an email address.
+- Notification Service stores each new notification in its own PostgreSQL database with status `PENDING`.
+- The `eventId` column has a unique constraint. Duplicate events do not create additional notifications.
+- Database errors must not be silently treated as successful processing.
+- Events associated with database transactions are published after the transaction commits successfully.
+- Each service maintains its own Java event record. JSON is the shared contract.
+
+#### Future Email Delivery
+
+Notification Service will eventually resolve the recipient's Keycloak user ID to an email address using an authorized account lookup mechanism.
+
+Notifications may transition from `PENDING` to `SENT` or `FAILED` when delivery is implemented.
+
+Actual email delivery is not included in the current implementation.
 
 ## B.8 Delayed Events
 
