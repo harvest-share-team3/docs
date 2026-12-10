@@ -382,7 +382,23 @@ RabbitMQ is used to handle delayed pickup reminders.
 
 Reporting Service makes a synchronous REST API call to Delivery Service to retrieve completed donation records for monthly reports.
 
-The previously proposed synchronous interaction between Donation Service and Matching Service requires further team confirmation following the updated asynchronous donation workflow.
+Donation Service makes a synchronous REST API call to Matching Service when a shelter accepts an offer, to check that the shelter can take the food category.
+
+### Shelter Eligibility Endpoint
+
+GET /shelters/{shelter}/eligibility?category=bakery
+
+Internal, Matching Service only. The caller relays the user's token. 200 with the result, 404 if the shelter account is unknown.
+
+```json
+{
+  "shelter": "downtown",
+  "category": "bakery",
+  "eligible": true
+}
+```
+
+A shelter is eligible for a category when it can store it (ambient, chilled or frozen) and has not excluded it. Opening hours and capacity are checked by the asynchronous matching, not here. Donation Service retries with backoff, opens a circuit after repeated failures, and answers 503 when Matching Service cannot be reached.
 
 ### Communication Rules
 
