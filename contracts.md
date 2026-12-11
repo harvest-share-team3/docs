@@ -320,9 +320,9 @@ Matching Service and Delivery Service publish notification requests to the same 
 ```json
 {
   "eventId": "a1f8c8a2-452d-4d2a-9b12-9e2b3c6d4180",
-  "recipient": "keycloak-user-id",
+  "recipient": "downtown",
   "type": "DONATION_RECEIVED",
-  "message": "Your shelter has received a donation.",
+  "message": "Your shelter has received a donation: Bread",
   "createdAt": "2026-12-08T20:00:00Z"
 }
 ```
@@ -332,7 +332,7 @@ Matching Service and Delivery Service publish notification requests to the same 
 | Field | Type | Description |
 | --- | --- | --- |
 | eventId | UUID | Unique identifier for duplicate detection |
-| recipient | String | Keycloak user ID (`sub`) identifying the recipient |
+| recipient | String | Keycloak username (`preferred_username`) of the recipient |
 | type | String | Notification category |
 | message | String | Human-readable notification content |
 | createdAt | ISO-8601 timestamp | Time the notification was requested |
@@ -352,18 +352,16 @@ For `DRIVER_ASSIGNED`, Delivery Service publishes one notification per recipient
 
 - Producers publish to the `notification-requested` exchange, not directly to the consumer queue.
 - Each notification has a unique UUID. Retries of the same notification retain the original `eventId`.
-- Recipients are identified by their Keycloak user ID (`sub`), not an email address.
+- Recipients are identified by their Keycloak username, not an email address. Shelter accounts (`northside`, `downtown`, `campus`, `riverside`) exist as Keycloak users with the `shelter` role so the lookup works for them too.
 - Notification Service stores each new notification in its own PostgreSQL database with status `PENDING`.
 - The `eventId` column has a unique constraint. Duplicate events do not create additional notifications.
 - Database errors must not be silently treated as successful processing.
 - Events associated with database transactions are published after the transaction commits successfully.
 - Each service maintains its own Java event record. JSON is the shared contract.
 
-#### Future Email Delivery
+#### Email Delivery
 
-Notification Service will eventually resolve the recipient's Keycloak user ID to an email address using an authorized account lookup mechanism.
-
-Notifications may transition from `PENDING` to `SENT` or `FAILED` when delivery is implemented.
+Notification Service resolves the recipient username to an email address through the Keycloak admin API (`GET /admin/realms/HarvestShare/users?username={recipient}&exact=true`), using the `notification-service` client's service account (`view-users` role). The email is sent through Mailpit and the notification moves from `PENDING` to `SENT`.
 
 Actual email delivery is not included in the current implementation.
 
