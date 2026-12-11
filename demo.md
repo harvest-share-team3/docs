@@ -158,3 +158,164 @@ These stories were not part of this sprint and are still in the backlog for late
 - HS-15: Check food bank hours, storage capabilities, and food restrictions (Epic 3: Match Offers)
 - HS-16: Confirm food pickup and record pickup details (Epic 4: Pick Up and Delivery)
 - HS-17: Track food delivery and confirm receipt by the food bank (Epic 4: Pick Up and Delivery)
+
+
+
+---
+
+# Sprint 2 Demo Script: Harvest Share
+
+**Sprint goal:** Complete the core Harvest Share business flows, including food matching, pickup, delivery, and notifications, and deploy a secure, resilient, and fully integrated system on Kubernetes.
+
+## Prerequisites
+
+- Docker Desktop
+- Java JDK 21
+- Minikube
+- kubectl
+- Kustomize
+- Tilt
+- curl and jq
+- Hosts file entry: `127.0.0.1 keycloak`
+
+## 1. Start the system on Kubernetes (2 minutes)
+
+Clone the project repositories into the same parent directory.
+
+```bash
+git clone https://github.com/harvest-share-team3/harvest-share-deployment
+git clone https://github.com/harvest-share-team3/edge-service
+git clone https://github.com/harvest-share-team3/donation-service
+git clone https://github.com/harvest-share-team3/matching-service
+git clone https://github.com/harvest-share-team3/delivery-service
+git clone https://github.com/harvest-share-team3/notification-service
+git clone https://github.com/harvest-share-team3/reporting-service
+```
+
+Stop any existing Docker Compose containers before starting Kubernetes.
+
+```bash
+minikube start --cpus 4 --memory 6g --driver docker --profile harvestshare
+minikube addons enable metrics-server --profile harvestshare
+kubectl config current-context
+```
+
+From the deployment repository:
+
+```bash
+cd harvest-share-deployment
+tilt up
+```
+
+In a separate terminal:
+
+```bash
+kubectl get pods
+kubectl get services
+```
+
+**Expect:** The platform and application pods become ready.
+
+Show the architecture diagram in `architecture.md` and explain how the services communicate.
+
+## 2. Main Business Flows (6 minutes)
+
+### Authentication
+
+Open a private browser window and navigate to:
+
+http://localhost:9000/oauth2/authorization/keycloak
+
+Log in as a donor and open:
+
+http://localhost:9000/user
+
+**Expect:** The authenticated user's username and roles.
+
+### Donation and Matching
+
+- Create a food donation through Edge Service.
+- Verify that the donation is stored.
+- Show Matching Service identifying eligible shelters.
+- Verify that notifications are generated.
+
+### Acceptance, Pickup, and Delivery
+
+- Log in as the appropriate user.
+- Accept the donation.
+- Demonstrate driver assignment.
+- Confirm pickup.
+- Confirm delivery.
+- Verify that the donation is completed.
+
+### Monthly Donation Report
+
+Log in as a donor and request a monthly donation report for December 2026.
+
+The Reporting Service endpoint is:
+
+```text
+GET /reports/monthly?year=2026&month=12
+```
+
+**Expect:** A report containing the restaurant, year, month, total donations, total quantity, and completed donation details.
+
+Reporting Service retrieves this information from Delivery Service through a synchronous HTTP request and relays the authenticated user's token.
+
+### Failure Case
+
+Submit a reporting request with an invalid month.
+
+```text
+GET /reports/monthly?year=2026&month=13
+```
+
+**Expect:** HTTP 400 with a problem detail response.
+
+### Fallback
+
+Temporarily scale Delivery Service down:
+
+```bash
+kubectl scale deployment/delivery-service --replicas=0
+```
+
+Request the monthly report again.
+
+**Expect:** HTTP 503 with the message "Delivery Service is temporarily unavailable".
+
+Restore Delivery Service:
+
+```bash
+kubectl scale deployment/delivery-service --replicas=1
+kubectl rollout status deployment/delivery-service
+```
+
+## 3. Signature Challenge (3 minutes)
+
+Demonstrate the signature challenge implemented in Matching Service.
+
+Show the solution, relevant tests, results, and limitations.
+
+## 4. Kubernetes Demonstration (2 minutes)
+
+Demonstrate self-healing by deleting an application pod.
+
+```bash
+kubectl get pods
+kubectl delete pod <pod-name>
+kubectl get pods -w
+```
+
+**Expect:** Kubernetes automatically creates a replacement pod.
+
+Verify that the replacement becomes ready and that requests through Edge Service continue working.
+
+The additional Kubernetes demonstrations are documented in `kubernetes.md`.
+
+## 5. Jira and Sprint Review
+
+Show the completed Sprint 2 Jira board and burndown chart.
+
+The sprint review and project retrospective are documented in `sprint-2.md`.
+
