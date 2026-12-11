@@ -117,7 +117,7 @@ Reporting Service has been implemented as an independent Spring Boot microservic
 
 | Method | Path | Required Role | Request Body | Responses |
 | --- | --- | --- | --- | --- |
-| GET | /matching/offers/{offerId} | Authenticated user | None | 200: Eligible food banks; 404: Offer not found |
+| GET | /matching/offers/{offerId} | Authenticated user | None | 200: Offer and the food banks it was matched with; 404: Offer not seen by Matching Service |
 | POST | /delivery/{offerId}/pickup | volunteer | None | 200: Pickup confirmed; 404: Not found; 409: Invalid status; 403: Forbidden |
 | POST | /delivery/{offerId}/complete | volunteer | None | 200: Delivery confirmed; 404: Not found; 409: Invalid status; 403: Forbidden |
 | GET | /delivery/{offerId} | Authenticated user | None | 200: Delivery status; 404: Not found |
@@ -139,12 +139,32 @@ The shelter acceptance endpoint and automatic driver assignment workflow require
 
 Unauthenticated requests return 401 Unauthorized. Authenticated users without the required permissions receive 403 Forbidden.
 
+### Matching Response
+
+```json
+{
+  "offerId": 6,
+  "title": "Bread",
+  "quantity": 12,
+  "category": "bakery",
+  "goodUntil": "2026-12-20T21:00:00Z",
+  "shelters": [
+    { "id": 2, "name": "Downtown Kitchen" }
+  ]
+}
+```
+
+An offer with no eligible food bank returns 200 with an empty shelters list.
+
 ## B.6 Business Rules
 
 ### Donation and Matching
 
 - Food banks must be eligible to receive the offered food.
 - Matching considers operating hours, storage capabilities, food restrictions, and donation expiration.
+- A food bank is eligible when it is open at the time of matching, its capacity is at least the offered quantity, it can store the food category (ambient, chilled or frozen), and it has not excluded the category.
+- Which eligible food banks are notified depends on the Matching Service strategy: best-fit (one food bank, the least spare capacity) or broadcast (all eligible). Default is best-fit.
+- Each match publishes one OfferMatched and one NotificationRequested of type DONATION_RECEIVED.
 - Expired food offers cannot be matched or claimed.
 - An eligible food bank can accept an available donation.
 - A donation cannot be accepted by multiple food banks.
@@ -183,6 +203,7 @@ The shelter acceptance and automatic driver assignment rules represent the targe
 | Event | RabbitMQ Destination | Producer | Consumer | Consumer Group |
 | --- | --- | --- | --- | --- |
 | OfferClaimed | offer-claimed | Donation Service | Route Service | route-service |
+| OfferPosted | offer-posted | Donation Service | Matching Service | matching-service |
 | OfferMatched | offer-matched | Matching Service | Notification Service | notification-service |
 | FoodPickedUp | food-picked-up | Delivery Service | Notification Service | notification-service |
 | FoodDelivered | food-delivered | Delivery Service | Notification Service | notification-service |
@@ -197,10 +218,35 @@ The updated Sprint 2 architecture includes the following proposed asynchronous w
 
 | Business Event | Producer | Consumer | Purpose |
 | --- | --- | --- | --- |
-| New donation created | Donation Service | Matching Service | Identify eligible food banks |
+| New donation created | Donation Service | Matching Service | Identify eligible food banks (implemented as OfferPosted) |
 | Donation accepted | Donation Service | Delivery Service | Begin volunteer driver assignment |
 
 The final event names, RabbitMQ destinations, consumer groups, and JSON payloads must be confirmed by the respective service owners.
+
+### OfferPosted Event
+
+- Event: OfferPosted
+- RabbitMQ destination: offer-posted
+- Destination type: Exchange
+- Producer: Donation Service
+- Consumer: Matching Service
+- Consumer group: matching-service
+
+```json
+{
+  "eventId": "0e8cbe06-5d45-4109-9be9-d114c64cd5f9",
+  "offerId": 6,
+  "title": "Bread",
+  "quantity": 12,
+  "category": "bakery",
+  "goodUntil": "2026-12-20T21:00:00Z",
+  "donor": "david"
+}
+```
+
+- Published after the offer is saved and the transaction commits.
+- Matching Service records the eventId in its processed_event table. A redelivered event is ignored.
+- Expired offers are recorded but not matched.
 
 ### OfferMatched Event
 
@@ -274,9 +320,9 @@ Matching Service and Delivery Service publish notification requests to the same 
 ```json
 {
   "eventId": "a1f8c8a2-452d-4d2a-9b12-9e2b3c6d4180",
-  "recipient": "keycloak-user-id",
+  "recipient": "downtown",
   "type": "DONATION_RECEIVED",
-  "message": "Your shelter has received a donation.",
+  "message": "Your shelter has received a donation: Bread",
   "createdAt": "2026-12-08T20:00:00Z"
 }
 ```
@@ -286,7 +332,7 @@ Matching Service and Delivery Service publish notification requests to the same 
 | Field | Type | Description |
 | --- | --- | --- |
 | eventId | UUID | Unique identifier for duplicate detection |
-| recipient | String | Keycloak user ID (`sub`) identifying the recipient |
+| recipient | String | Keycloak username (`preferred_username`) of the recipient |
 | type | String | Notification category |
 | message | String | Human-readable notification content |
 | createdAt | ISO-8601 timestamp | Time the notification was requested |
@@ -306,18 +352,16 @@ For `DRIVER_ASSIGNED`, Delivery Service publishes one notification per recipient
 
 - Producers publish to the `notification-requested` exchange, not directly to the consumer queue.
 - Each notification has a unique UUID. Retries of the same notification retain the original `eventId`.
-- Recipients are identified by their Keycloak user ID (`sub`), not an email address.
+- Recipients are identified by their Keycloak username, not an email address. Shelter accounts (`northside`, `downtown`, `campus`, `riverside`) exist as Keycloak users with the `shelter` role so the lookup works for them too.
 - Notification Service stores each new notification in its own PostgreSQL database with status `PENDING`.
 - The `eventId` column has a unique constraint. Duplicate events do not create additional notifications.
 - Database errors must not be silently treated as successful processing.
 - Events associated with database transactions are published after the transaction commits successfully.
 - Each service maintains its own Java event record. JSON is the shared contract.
 
-#### Future Email Delivery
+#### Email Delivery
 
-Notification Service will eventually resolve the recipient's Keycloak user ID to an email address using an authorized account lookup mechanism.
-
-Notifications may transition from `PENDING` to `SENT` or `FAILED` when delivery is implemented.
+Notification Service resolves the recipient username to an email address through the Keycloak admin API (`GET /admin/realms/HarvestShare/users?username={recipient}&exact=true`), using the `notification-service` client's service account (`view-users` role). The email is sent through Mailpit and the notification moves from `PENDING` to `SENT`.
 
 Actual email delivery is not included in the current implementation.
 
@@ -336,7 +380,23 @@ RabbitMQ is used to handle delayed pickup reminders.
 
 Reporting Service makes a synchronous REST API call to Delivery Service to retrieve completed donation records for monthly reports.
 
-The previously proposed synchronous interaction between Donation Service and Matching Service requires further team confirmation following the updated asynchronous donation workflow.
+Donation Service makes a synchronous REST API call to Matching Service when a shelter accepts an offer, to check that the shelter can take the food category.
+
+### Shelter Eligibility Endpoint
+
+GET /shelters/{shelter}/eligibility?category=bakery
+
+Internal, Matching Service only. The caller relays the user's token. 200 with the result, 404 if the shelter account is unknown.
+
+```json
+{
+  "shelter": "downtown",
+  "category": "bakery",
+  "eligible": true
+}
+```
+
+A shelter is eligible for a category when it can store it (ambient, chilled or frozen) and has not excluded it. Opening hours and capacity are checked by the asynchronous matching, not here. Donation Service retries with backoff, opens a circuit after repeated failures, and answers 503 when Matching Service cannot be reached.
 
 ### Communication Rules
 
