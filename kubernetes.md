@@ -101,3 +101,53 @@ Repeat the reporting request after the circuit breaker waiting period to check r
 During earlier testing, Reporting Service returned HTTP 503 with the message "Delivery Service is temporarily unavailable" when Delivery Service was unavailable.
 
 The circuit breaker helps prevent repeated calls to an unavailable service and allows calls to resume when the service recovers.
+
+### 5. Deployment Verification
+
+The deployment can be verified using standard Kubernetes commands.
+
+**Check running pods:**
+
+```bash
+kubectl get pods
+```
+
+Expected output:
+
+```text
+NAME                            READY   STATUS    RESTARTS
+postgres-xxxxx                  1/1     Running   0
+redis-xxxxx                     1/1     Running   0
+rabbitmq-xxxxx                  1/1     Running   0
+keycloak-xxxxx                  1/1     Running   0
+mailpit-xxxxx                   1/1     Running   0
+edge-service-xxxxx              1/1     Running   0
+```
+
+**Check deployments:**
+
+```bash
+kubectl get deployments
+```
+
+Expected output:
+
+```text
+NAME            READY   UP-TO-DATE   AVAILABLE
+postgres        1/1     1            1
+redis           1/1     1            1
+rabbitmq        1/1     1            1
+keycloak        1/1     1            1
+mailpit         1/1     1            1
+edge-service    1/1     1            1
+```
+
+**Check Kubernetes services:**
+
+```bash
+kubectl get services
+```
+
+The services should be registered inside the Kubernetes cluster, allowing the application components to communicate with each other.
+
+A successful deployment should show all required pods in the `Running` state, all deployments fully available, and the corresponding Kubernetes Services created.
